@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI English Conversation Coach</title>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --ai-bg: #f1f5f9;
+            --user-bg: #e0e7ff;
+            --success: #22c55e;
+            --danger: #ef4444;
+            --text-main: #1e293b;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background: #f8fafc;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .chat-container {
+            width: 100%;
+            max-width: 650px;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+            height: 90vh;
+            overflow: hidden;
+        }
+
+        .header {
+            background: var(--primary);
+            color: white;
+            padding: 15px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-box {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .message {
+            max-width: 80%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            line-height: 1.5;
+            font-size: 16px;
+        }
+
+        .message.ai {
+            background: var(--ai-bg);
+            color: var(--text-main);
+            align-self: flex-start;
+            border-top-left-radius: 2px;
+        }
+
+        .message.user {
+            background: var(--user-bg);
+            color: #1e1b4b;
+            align-self: flex-end;
+            border-top-right-radius: 2px;
+        }
+
+        .feedback-box {
+            font-size: 13px;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px dashed #cbd5e1;
+            color: #475569;
+        }
+
+        .score-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 12px;
+            color: white;
+            font-weight: bold;
+            font-size: 12px;
+            margin-right: 5px;
+        }
+
+        .input-area {
+            padding: 15px 20px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border-radius: 30px;
+            border: none;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-mic {
+            background: var(--primary);
+            color: white;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-mic.recording {
+            background: var(--danger);
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.04); }
+            100% { transform: scale(1); }
+        }
+
+        .btn-reset {
+            background: #e2e8f0;
+            color: #475569;
+        }
+
+        .status-info {
+            text-align: center;
+            font-size: 13px;
+            color: #64748b;
+            margin-bottom: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="chat-container">
+    <div class="header">
+        <span>🤖 Giao tiếp Tiếng Anh A1-A2 với Gemini</span>
+        <button class="btn btn-reset" style="padding: 6px 12px; font-size: 12px;" onclick="startNewSession()">Xóa chat cũ</button>
+    </div>
+
+    <div class="chat-box" id="chatBox">
+        </div>
+
+    <div class="status-info" id="statusInfo">Nhấn Mic và bắt đầu nói bằng tiếng Anh</div>
+
+    <div class="input-area">
+        <button class="btn btn-mic" id="btnMic">
+            <span id="micIcon">🎤</span> <span id="btnText">Bấm để trả lời</span>
+        </button>
+    </div>
+</div>
+
+<script>
+    // CHÚ Ý: Điền API Key của bạn lấy từ Google AI Studio vào đây
+    const GEMINI_API_KEY = "DÁN_API_KEY_CỦA_BẠN_VÀO_ĐÂY"; 
+    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+
+    // Lịch sử cuộc trò chuyện để gửi lên AI giữ ngữ cảnh (Context)
+    let chatHistory = [
+        {
+            role: "user",
+            parts: [{ text: "Hãy đóng vai là một người bạn nước ngoài bản xứ Mỹ thân thiện. Chúng ta sẽ trò chuyện bằng tiếng Anh trình độ cơ bản A1-A2. Hãy đặt cho tôi một câu hỏi ngắn gọn, đơn giản để bắt đầu cuộc trò chuyện (ví dụ hỏi tên, sở thích, thời tiết...). Lưu ý: Chỉ đưa ra câu hỏi tiếng Anh, không kèm dịch thuật." }]
+        }
+    ];
+
+    // Cấu hình Web Speech API
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition;
+    let isRecording = false;
+
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'en-US'; // Chuẩn giọng Anh - Mỹ
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+    } else {
+        alert("Trình duyệt không hỗ trợ nhận diện giọng nói. Hãy dùng Google Chrome!");
+    }
+
+    const chatBox = document.getElementById('chatBox');
+    const btnMic = document.getElementById('btnMic');
+    const btnText = document.getElementById('btnText');
+    const micIcon = document.getElementById('micIcon');
+    const statusInfo = document.getElementById('statusInfo');
+
+    // Khởi động cuộc trò chuyện
+    async function initChat() {
+        appendMessage("AI", "🤖 Đang kết nối với AI...", true);
+        await getAIResponse();
+    }
+
+    function startNewSession() {
+        chatBox.innerHTML = "";
+        chatHistory = [
+            {
+                role: "user",
+                parts: [{ text: "Hãy đóng vai là một người bạn nước ngoài bản xứ Mỹ thân thiện. Chúng ta sẽ trò chuyện bằng tiếng Anh trình độ cơ bản A1-A2. Hãy đặt cho tôi một câu hỏi ngắn gọn, đơn giản để bắt đầu cuộc trò chuyện. Chỉ đưa ra câu hỏi tiếng Anh." }]
+            }
+        ];
+        initChat();
+    }
+
+    // Gọi API của Gemini
+    async function getAIResponse() {
+        try {
+            const response = await fetch(GEMINI_URL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ contents: chatHistory })
+            });
+
+            const data = await response.json();
+            const aiText = data.candidates[0].content.parts[0].text;
+            
+            // Xóa dòng "Đang kết nối..." ở tin nhắn cuối nếu có
+            const loadingMsg = document.querySelector('.loading');
+            if(loadingMsg) loadingMsg.remove();
+
+            appendMessage("AI", aiText);
+            
+            // Cập nhật lịch sử chat của hệ thống
+            chatHistory.push({ role: "model", parts: [{ text: aiText }] });
+        } catch (error) {
+            console.error(error);
+            appendMessage("AI", "❌ Lỗi kết nối API. Bạn đã dán đúng API Key chưa?");
+        }
+    }
+
+    // Xử lý Voice Recorder
+    if (recognition) {
+        btnMic.addEventListener('click', () => {
+            if (!isRecording) recognition.start();
+            else recognition.stop();
+        });
+
+        recognition.onstart = () => {
+            isRecording = true;
+            btnMic.classList.add('recording');
+            btnText.textContent = "Hệ thống đang nghe...";
+            micIcon.textContent = "🛑";
+            statusInfo.textContent = "Hãy nói rõ ràng vào micro...";
+        };
+
+        recognition.onend = () => {
+            isRecording = false;
+            btnMic.classList.remove('recording');
+            btnText.textContent = "Bấm để trả lời";
+            micIcon.textContent = "🎤";
+            statusInfo.textContent = "Đang phân tích câu trả lời...";
+        };
+
+        recognition.onresult = async (event) => {
+            const speechResult = event.results[0][0].transcript;
+            
+            // Hiển thị câu nói của người dùng lên màn hình giao diện
+            appendMessage("USER", speechResult);
+
+            // Gửi câu trả lời này qua cho Gemini phân tích ngữ pháp, chính tả
+            statusInfo.textContent = "AI đang suy nghĩ câu hỏi tiếp theo...";
+            appendMessage("AI", "🤖 ...", true);
+
+            // Tạo prompt yêu cầu AI vừa nhận xét câu cũ, vừa hỏi câu mới liên quan
+            const aiPrompt = `The user answered: "${speechResult}". 
+            Task:
+            1. Analyze the user's sentence for spelling, grammar, or vocabulary appropriate for A1-A2 levels. Briefly point out mistakes if any, in Vietnamese.
+            2. Reply to their answer naturally like a native American and ask a relevant follow-up question (A1-A2 level). 
+            Format your response exactly like this:
+            [Feedback] (Your brief feedback in Vietnamese here, e.g., "Chính tả hoàn hảo!" hoặc "Nên sửa lỗi...")
+            [Next] (Your natural reply and next question in English here)`;
+
+            chatHistory.push({ role: "user", parts: [{ text: aiPrompt }] });
+            await getAIResponse();
+        };
+    }
+
+    // Hàm chèn tin nhắn vào giao diện Chat
+    function appendMessage(sender, text, isLoading = false) {
+        const msgDiv = document.createElement('div');
+        msgDiv.classList.add('message', sender.toLowerCase());
+        if (isLoading) msgDiv.classList.add('loading');
+
+        if (sender === "AI" && text.includes("[Feedback]")) {
+            // Tách phần nhận xét và phần câu hỏi của AI để hiển thị cho đẹp
+            const parts = text.split("[Next]");
+            const feedbackText = parts[0].replace("[Feedback]", "").trim();
+            const nextQuestion = parts[1] ? parts[1].trim() : "";
+
+            msgDiv.innerHTML = `<div>${nextQuestion}</div>`;
+            
+            const feedbackDiv = document.createElement('div');
+            feedbackDiv.classList.add('feedback-box');
+            feedbackDiv.innerHTML = `<strong>Nhận xét:</strong> ${feedbackText}`;
+            msgDiv.appendChild(feedbackDiv);
+        } else {
+            msgDiv.textContent = text;
+        }
+
+        chatBox.appendChild(msgDiv);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    // Tự động chạy khi mở trang web
+    window.onload = initChat;
+</script>
+</body>
+</html>
